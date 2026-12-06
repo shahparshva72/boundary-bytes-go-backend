@@ -54,6 +54,17 @@ type Service interface {
 	GetLeadingRunScorers(ctx context.Context, league string, page, limit int, battingPositions []int) ([]models.RunScorer, int, error)
 	GetEligibleMatchupBatters(ctx context.Context, league, seed string) ([]string, error)
 	GetBatterBowlersH2H(ctx context.Context, league, batter string) ([]models.MultiMatchupItem, error)
+	GetChaseSquads(ctx context.Context, league string, minMatches int) ([]models.ChaseSquadRef, error)
+	GetChaseSquadPlayers(ctx context.Context, league, season, team string) ([]models.ChaseSquadPlayer, error)
+	GetChaseSeasonBaselines(ctx context.Context, league string) (map[string]float64, error)
+	GetChaseBandProfiles(ctx context.Context, league string) ([4]models.ChaseBandProfile, error)
+	CreateChaseRun(ctx context.Context, run models.ChaseRunRecord) error
+	GetChaseRun(ctx context.Context, id string) (*models.ChaseRunRecord, error)
+	UpdateChaseRunState(ctx context.Context, id string, version int, state []byte) (bool, error)
+	FinishChaseRun(ctx context.Context, id string, version int, state, lineup, result []byte, outcome models.ChaseRunOutcome) (bool, error)
+	SubmitChaseRun(ctx context.Context, id string) (bool, error)
+	GetChaseLeaderboard(ctx context.Context, league string, sinceSeconds, limit int, ids []string) ([]models.ChaseLeaderboardRow, int, error)
+	DeleteStaleChaseRuns(ctx context.Context, maxAgeSeconds int) error
 	LogAIRequest(ctx context.Context, params models.LogAIRequestParams) (string, error)
 	GetAIRequestByID(ctx context.Context, id string) (*models.AIChatRequestRecord, error)
 	MarkAIRequestAccuracy(ctx context.Context, requestID string, isAccurate bool, feedbackNote *string) error
