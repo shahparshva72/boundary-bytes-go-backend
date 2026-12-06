@@ -19,11 +19,12 @@ const keyPrefix = "bb:resp:v1"
 const statExplorerRunPath = "/api/stats/stat-explorer/run"
 
 // uncachedPrefixes are per-client or live: rate-limit status, AI answers and
-// feedback, and the external news feed.
+// feedback, the external news feed, and Chase 300 games and leaderboards.
 var uncachedPrefixes = []string{
 	"/api/text-to-sql",
 	"/api/ai/",
 	"/api/news",
+	"/api/games/chase/",
 }
 
 // storeTimeout bounds a background cache write.

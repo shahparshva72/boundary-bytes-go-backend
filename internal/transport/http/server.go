@@ -12,6 +12,7 @@ import (
 	"github.com/shahparshva72/boundary-bytes-go-backend/internal/repository/postgres"
 	advancedstatsservice "github.com/shahparshva72/boundary-bytes-go-backend/internal/service/advancedstats"
 	aifeedbackservice "github.com/shahparshva72/boundary-bytes-go-backend/internal/service/aifeedback"
+	chaseservice "github.com/shahparshva72/boundary-bytes-go-backend/internal/service/chase"
 	healthservice "github.com/shahparshva72/boundary-bytes-go-backend/internal/service/health"
 	leaguesservice "github.com/shahparshva72/boundary-bytes-go-backend/internal/service/leagues"
 	matchesservice "github.com/shahparshva72/boundary-bytes-go-backend/internal/service/matches"
@@ -44,6 +45,7 @@ func New(deps Dependencies) *Server {
 	r := chi.NewRouter()
 	advancedStatsService := advancedstatsservice.New(deps.DB)
 	aiFeedbackService := aifeedbackservice.New(deps.DB)
+	chaseService := chaseservice.New(deps.DB, leagues.Default())
 	healthService := healthservice.New(deps.DB)
 	leaguesService := leaguesservice.New(deps.DB, leagues.Default())
 	matchesService := matchesservice.New(deps.DB)
@@ -91,6 +93,13 @@ func New(deps Dependencies) *Server {
 	r.Get("/api/stats/matchup", handlers.GetMatchup(statsService))
 	r.Get("/api/stats/multi-matchup", handlers.GetMultiMatchup(advancedStatsService))
 	r.Get("/api/games/matchup-round", handlers.GetMatchupRound(statsService))
+	r.Get("/api/games/chase/leagues", handlers.GetChaseLeagues(chaseService))
+	r.Get("/api/games/chase/leaderboard", handlers.GetChaseLeaderboard(chaseService))
+	r.Post("/api/games/chase/runs", handlers.CreateChaseRun(chaseService))
+	r.Get("/api/games/chase/runs/{id}", handlers.GetChaseRun(chaseService))
+	r.Post("/api/games/chase/runs/{id}/pick", handlers.PickChasePlayer(chaseService))
+	r.Post("/api/games/chase/runs/{id}/reroll", handlers.RerollChaseSquad(chaseService))
+	r.Post("/api/games/chase/runs/{id}/submit", handlers.SubmitChaseRun(chaseService))
 	r.Get("/api/stats/player-compare", handlers.GetPlayerCompare(statsService))
 	r.Get("/api/stats/player-progression", handlers.GetPlayerProgression(advancedStatsService))
 	r.Get("/api/stats/stat-explorer/options", handlers.GetStatExplorerOptions(statsExplorerService))
