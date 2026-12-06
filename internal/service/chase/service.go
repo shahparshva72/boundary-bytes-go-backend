@@ -32,6 +32,7 @@ var (
 	ErrConflict           = errors.New("This game was changed somewhere else, so it has been reloaded. Try again.")
 	ErrInvalidPeriod      = errors.New("Period must be all, week or today.")
 	ErrNoSquadAvailable   = errors.New("no squad has a player for the open positions")
+	ErrNoOtherSquad       = errors.New("No other squad has a player for your open positions.")
 )
 
 const (
@@ -283,7 +284,7 @@ func (s *Service) Leagues(ctx context.Context) (models.ChaseLeaguesResponse, err
 
 // spin puts the next squad on offer: a random one with at least one player
 // who can take an open position, preferring squads not offered before.
-func (s *Service) spin(ctx context.Context, league string, seed int64, st *runState) error {
+func (s *Service) spin(ctx context.Context, league string, seed int64, st *runState, exclude string) error {
 	squads, err := s.Squads(ctx, league)
 	if err != nil {
 		return err
@@ -300,7 +301,7 @@ func (s *Service) spin(ctx context.Context, league string, seed int64, st *runSt
 		for _, i := range order {
 			squad := squads[i]
 			key := squadKey(squad.Season, squad.Team)
-			if seen[key] != wantSeen {
+			if key == exclude || seen[key] != wantSeen {
 				continue
 			}
 			cards, err := s.SquadCards(ctx, squad)
@@ -334,7 +335,7 @@ func (s *Service) CreateRun(ctx context.Context, league string) (*models.ChaseRu
 		return nil, err
 	}
 	st := runState{RerollsLeft: startingRerolls, Seen: []string{}, Picks: []pick{}}
-	if err := s.spin(ctx, setting.Code, seed, &st); err != nil {
+	if err := s.spin(ctx, setting.Code, seed, &st, ""); err != nil {
 		return nil, err
 	}
 
@@ -394,13 +395,16 @@ func (s *Service) GetRun(ctx context.Context, id string) (*models.ChaseRunRespon
 
 // Pick puts a player from the squad on offer into a batting position. The
 // eleventh pick plays the chase.
-func (s *Service) Pick(ctx context.Context, id, player string, slot int) (*models.ChaseRunResponse, error) {
+func (s *Service) Pick(ctx context.Context, id, player string, slot int, spin *int) (*models.ChaseRunResponse, error) {
 	run, st, err := s.load(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if run.Finished || st.Offer == nil {
 		return nil, ErrRunFinished
+	}
+	if spin != nil && *spin != st.Spins {
+		return nil, ErrConflict
 	}
 
 	index := slices.IndexFunc(st.Offer.Players, func(card Card) bool { return card.Player == player })
@@ -418,14 +422,14 @@ func (s *Service) Pick(ctx context.Context, id, player string, slot int) (*model
 	if len(st.Picks) == lineupSize {
 		return s.finish(ctx, run, st)
 	}
-	if err := s.spin(ctx, run.League, run.Seed, st); err != nil {
+	if err := s.spin(ctx, run.League, run.Seed, st, ""); err != nil {
 		return nil, err
 	}
 	return s.save(ctx, run, st)
 }
 
 // Reroll swaps the squad on offer for another one.
-func (s *Service) Reroll(ctx context.Context, id string) (*models.ChaseRunResponse, error) {
+func (s *Service) Reroll(ctx context.Context, id string, spin *int) (*models.ChaseRunResponse, error) {
 	run, st, err := s.load(ctx, id)
 	if err != nil {
 		return nil, err
@@ -433,12 +437,19 @@ func (s *Service) Reroll(ctx context.Context, id string) (*models.ChaseRunRespon
 	if run.Finished || st.Offer == nil {
 		return nil, ErrRunFinished
 	}
+	if spin != nil && *spin != st.Spins {
+		return nil, ErrConflict
+	}
 	if st.RerollsLeft <= 0 {
 		return nil, ErrNoRerolls
 	}
 
+	current := squadKey(st.Offer.Season, st.Offer.Team)
 	st.RerollsLeft--
-	if err := s.spin(ctx, run.League, run.Seed, st); err != nil {
+	if err := s.spin(ctx, run.League, run.Seed, st, current); err != nil {
+		if errors.Is(err, ErrNoSquadAvailable) {
+			return nil, ErrNoOtherSquad
+		}
 		return nil, err
 	}
 	return s.save(ctx, run, st)
@@ -640,6 +651,7 @@ func (s *Service) view(ctx context.Context, run *models.ChaseRunRecord, st *runS
 		response.Offer = &models.ChaseOffer{
 			Team:    st.Offer.Team,
 			Season:  st.Offer.Season,
+			Spin:    st.Spins,
 			Players: make([]models.ChaseOfferPlayer, len(st.Offer.Players)),
 		}
 		for i, card := range st.Offer.Players {

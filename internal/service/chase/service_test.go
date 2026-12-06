@@ -176,7 +176,7 @@ func playToTheEnd(t *testing.T, service *Service, run *models.ChaseRunResponse) 
 	ctx := context.Background()
 	for run.Status == "drafting" {
 		player, slot := firstPick(t, run)
-		next, err := service.Pick(ctx, run.ID, player, slot)
+		next, err := service.Pick(ctx, run.ID, player, slot, nil)
 		if err != nil {
 			t.Fatalf("Pick(%q, %d): %v", player, slot, err)
 		}
@@ -221,6 +221,9 @@ func TestDraftElevenPlayersThenChase(t *testing.T) {
 	if run.Offer == nil || len(run.Offer.Players) != lineupSize || len(run.Lineup) != lineupSize {
 		t.Fatalf("new run has offer %+v and %d lineup slots", run.Offer, len(run.Lineup))
 	}
+	if run.Offer.Spin != 1 {
+		t.Fatalf("first offer spin = %d, want 1", run.Offer.Spin)
+	}
 
 	seenSquads := map[string]bool{}
 	for picks := 0; run.Status == "drafting"; picks++ {
@@ -233,7 +236,7 @@ func TestDraftElevenPlayersThenChase(t *testing.T) {
 		seenSquads[run.Offer.Season] = true
 
 		player, slot := firstPick(t, run)
-		if run, err = service.Pick(ctx, run.ID, player, slot); err != nil {
+		if run, err = service.Pick(ctx, run.ID, player, slot, nil); err != nil {
 			t.Fatalf("Pick: %v", err)
 		}
 		if run.Lineup[slot-1].Player == nil || run.Lineup[slot-1].Player.Player != player {
@@ -265,10 +268,10 @@ func TestDraftElevenPlayersThenChase(t *testing.T) {
 		t.Fatalf("reloaded run = %+v", reloaded)
 	}
 
-	if _, err := service.Pick(ctx, run.ID, "anyone", 1); !errors.Is(err, ErrRunFinished) {
+	if _, err := service.Pick(ctx, run.ID, "anyone", 1, nil); !errors.Is(err, ErrRunFinished) {
 		t.Fatalf("Pick on a finished run: %v, want ErrRunFinished", err)
 	}
-	if _, err := service.Reroll(ctx, run.ID); !errors.Is(err, ErrRunFinished) {
+	if _, err := service.Reroll(ctx, run.ID, nil); !errors.Is(err, ErrRunFinished) {
 		t.Fatalf("Reroll on a finished run: %v, want ErrRunFinished", err)
 	}
 }
@@ -293,13 +296,13 @@ func TestPickRejectsWhatTheSquadDoesNotAllow(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := service.Pick(ctx, run.ID, tt.player, tt.slot); !errors.Is(err, ErrInvalidPick) {
+			if _, err := service.Pick(ctx, run.ID, tt.player, tt.slot, nil); !errors.Is(err, ErrInvalidPick) {
 				t.Fatalf("Pick(%q, %d) error = %v, want ErrInvalidPick", tt.player, tt.slot, err)
 			}
 		})
 	}
 
-	run, err = service.Pick(ctx, run.ID, opener, 1)
+	run, err = service.Pick(ctx, run.ID, opener, 1, nil)
 	if err != nil {
 		t.Fatalf("Pick: %v", err)
 	}
@@ -308,7 +311,7 @@ func TestPickRejectsWhatTheSquadDoesNotAllow(t *testing.T) {
 			t.Fatalf("%s is offered the filled position 1", player.Player)
 		}
 	}
-	if _, err := service.Pick(ctx, run.ID, run.Offer.Players[0].Player, 1); !errors.Is(err, ErrInvalidPick) {
+	if _, err := service.Pick(ctx, run.ID, run.Offer.Players[0].Player, 1, nil); !errors.Is(err, ErrInvalidPick) {
 		t.Fatalf("Pick into a filled position: %v, want ErrInvalidPick", err)
 	}
 }
@@ -332,7 +335,7 @@ func TestRerollOffersAnotherSquadUntilNoneAreLeft(t *testing.T) {
 
 	offered := []string{run.Offer.Season}
 	for left := startingRerolls - 1; left >= 0; left-- {
-		if run, err = service.Reroll(ctx, run.ID); err != nil {
+		if run, err = service.Reroll(ctx, run.ID, nil); err != nil {
 			t.Fatalf("Reroll: %v", err)
 		}
 		if run.RerollsLeft != left || run.PicksMade != 0 {
@@ -344,8 +347,112 @@ func TestRerollOffersAnotherSquadUntilNoneAreLeft(t *testing.T) {
 		offered = append(offered, run.Offer.Season)
 	}
 
-	if _, err := service.Reroll(ctx, run.ID); !errors.Is(err, ErrNoRerolls) {
+	if _, err := service.Reroll(ctx, run.ID, nil); !errors.Is(err, ErrNoRerolls) {
 		t.Fatalf("Reroll with none left: %v, want ErrNoRerolls", err)
+	}
+}
+
+func TestRerollDoesNotOfferTheSameSquadAfterEverySquadWasSeen(t *testing.T) {
+	service, _ := newTestService(t, minLeagueSquads)
+	ctx := context.Background()
+	run, err := service.CreateRun(ctx, "IPL")
+	if err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+
+	for range minLeagueSquads - 1 {
+		player, slot := firstPick(t, run)
+		if run, err = service.Pick(ctx, run.ID, player, slot, nil); err != nil {
+			t.Fatalf("Pick: %v", err)
+		}
+	}
+	before := run.Offer.Season + "|" + run.Offer.Team
+	if run, err = service.Reroll(ctx, run.ID, nil); err != nil {
+		t.Fatalf("Reroll: %v", err)
+	}
+	if after := run.Offer.Season + "|" + run.Offer.Team; after == before {
+		t.Fatalf("re-roll offered %s again", after)
+	}
+}
+
+type oneLegalSquadRepository struct {
+	*fakeRepository
+}
+
+func (r *oneLegalSquadRepository) GetChaseSquadPlayers(ctx context.Context, league, season, team string) ([]models.ChaseSquadPlayer, error) {
+	players, err := r.fakeRepository.GetChaseSquadPlayers(ctx, league, season, team)
+	if season != "2000" {
+		for i := range players {
+			players[i].Positions = nil
+		}
+	}
+	return players, err
+}
+
+func TestRerollWithNoOtherSquadIsNotSpent(t *testing.T) {
+	repository := &oneLegalSquadRepository{newFakeRepository(minLeagueSquads)}
+	service := New(repository, leagues.Default())
+	service.newRun = func() (string, int64, error) { return "00000000000000000000000000000001", 1, nil }
+	ctx := context.Background()
+
+	run, err := service.CreateRun(ctx, "IPL")
+	if err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+	if run.Offer.Season != "2000" {
+		t.Fatalf("first offer is %s, want the only legal squad 2000", run.Offer.Season)
+	}
+	if _, err := service.Reroll(ctx, run.ID, nil); !errors.Is(err, ErrNoOtherSquad) {
+		t.Fatalf("Reroll error = %v, want ErrNoOtherSquad", err)
+	}
+
+	reloaded, err := service.GetRun(ctx, run.ID)
+	if err != nil {
+		t.Fatalf("GetRun: %v", err)
+	}
+	if reloaded.RerollsLeft != startingRerolls || reloaded.Offer.Spin != run.Offer.Spin {
+		t.Fatalf("after failed re-roll: rerolls %d, spin %d (started at %d)", reloaded.RerollsLeft, reloaded.Offer.Spin, run.Offer.Spin)
+	}
+}
+
+func TestStaleSpinIsAConflict(t *testing.T) {
+	service, _ := newTestService(t, 12)
+	ctx := context.Background()
+	run, err := service.CreateRun(ctx, "IPL")
+	if err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+
+	stale := run.Offer.Spin
+	current := run.Offer.Spin
+	if run, err = service.Reroll(ctx, run.ID, &current); err != nil {
+		t.Fatalf("Reroll: %v", err)
+	}
+	player, slot := firstPick(t, run)
+	if _, err := service.Pick(ctx, run.ID, player, slot, &stale); !errors.Is(err, ErrConflict) {
+		t.Fatalf("Pick with a stale spin: %v, want ErrConflict", err)
+	}
+	current = run.Offer.Spin
+	if _, err := service.Pick(ctx, run.ID, player, slot, &current); err != nil {
+		t.Fatalf("Pick with the current spin: %v", err)
+	}
+
+	run, err = service.CreateRun(ctx, "IPL")
+	if err != nil {
+		t.Fatalf("second CreateRun: %v", err)
+	}
+	stale = run.Offer.Spin
+	current = run.Offer.Spin
+	player, slot = firstPick(t, run)
+	if run, err = service.Pick(ctx, run.ID, player, slot, &current); err != nil {
+		t.Fatalf("Pick before Reroll: %v", err)
+	}
+	if _, err := service.Reroll(ctx, run.ID, &stale); !errors.Is(err, ErrConflict) {
+		t.Fatalf("Reroll with a stale spin: %v, want ErrConflict", err)
+	}
+	current = run.Offer.Spin
+	if _, err := service.Reroll(ctx, run.ID, &current); err != nil {
+		t.Fatalf("Reroll with the current spin: %v", err)
 	}
 }
 
@@ -359,10 +466,10 @@ func TestAStaleSaveIsAConflict(t *testing.T) {
 
 	repository.loseUpdates = true
 	player, slot := firstPick(t, run)
-	if _, err := service.Pick(ctx, run.ID, player, slot); !errors.Is(err, ErrConflict) {
+	if _, err := service.Pick(ctx, run.ID, player, slot, nil); !errors.Is(err, ErrConflict) {
 		t.Fatalf("Pick error = %v, want ErrConflict", err)
 	}
-	if _, err := service.Reroll(ctx, run.ID); !errors.Is(err, ErrConflict) {
+	if _, err := service.Reroll(ctx, run.ID, nil); !errors.Is(err, ErrConflict) {
 		t.Fatalf("Reroll error = %v, want ErrConflict", err)
 	}
 }

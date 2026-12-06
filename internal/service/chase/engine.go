@@ -101,7 +101,7 @@ func Simulate(lineup []Card, pace float64, rng *rand.Rand) models.ChaseResult {
 				Score:  result.Runs,
 				Over:   formatBall(result.Balls),
 			})
-			if next < len(lineup) && result.Wickets < lastWicket {
+			if next < len(lineup) && result.Wickets < lastWicket && result.Balls < inningsBalls {
 				striker = next
 				batting[striker].Status = "not out"
 				next++

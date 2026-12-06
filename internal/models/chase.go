@@ -27,7 +27,11 @@ type ChaseSquadPlayer struct {
 	Dismissals      int
 	// Outcomes counts the balls faced that brought 0, 1, 2, 3, 4 and 6 runs
 	// off the bat (a five counts as a four, seven or more as a six).
-	Outcomes    [6]int
+	Outcomes [6]int
+	// Fours and Sixes are exact boundary counts; Outcomes groups unusual
+	// boundary totals with fours and sixes for the simulation.
+	Fours       int
+	Sixes       int
 	BowlBalls   int
 	BowlRuns    int
 	BowlWickets int
@@ -129,6 +133,7 @@ type ChaseOfferPlayer struct {
 type ChaseOffer struct {
 	Team    string             `json:"team"`
 	Season  string             `json:"season"`
+	Spin    int                `json:"spin"`
 	Players []ChaseOfferPlayer `json:"players"`
 }
 

@@ -77,6 +77,8 @@ func (s *service) GetChaseSquadPlayers(ctx context.Context, league, season, team
 				d.striker AS player,
 				COUNT(*) FILTER (WHERE d.wides = 0)::int AS balls,
 				COALESCE(SUM(d.runs_off_bat), 0)::int AS runs,
+				COUNT(*) FILTER (WHERE d.wides = 0 AND d.runs_off_bat = 4)::int AS fours,
+				COUNT(*) FILTER (WHERE d.wides = 0 AND d.runs_off_bat = 6)::int AS sixes,
 				%s
 			FROM wpl_delivery d
 			WHERE d.match_id IN (SELECT match_id FROM team_matches)
@@ -128,6 +130,8 @@ func (s *service) GetChaseSquadPlayers(ctx context.Context, league, season, team
 			COALESCE(x.dismissals, 0),
 			COALESCE(b.c0, 0), COALESCE(b.c1, 0), COALESCE(b.c2, 0),
 			COALESCE(b.c3, 0), COALESCE(b.c4, 0), COALESCE(b.c6, 0),
+			COALESCE(b.fours, 0),
+			COALESCE(b.sixes, 0),
 			COALESCE(w.balls, 0),
 			COALESCE(w.runs, 0),
 			COALESCE(w.wickets, 0)
@@ -160,6 +164,8 @@ func (s *service) GetChaseSquadPlayers(ctx context.Context, league, season, team
 			&player.Dismissals,
 			&player.Outcomes[0], &player.Outcomes[1], &player.Outcomes[2],
 			&player.Outcomes[3], &player.Outcomes[4], &player.Outcomes[5],
+			&player.Fours,
+			&player.Sixes,
 			&player.BowlBalls,
 			&player.BowlRuns,
 			&player.BowlWickets,

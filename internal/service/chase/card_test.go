@@ -47,3 +47,21 @@ func TestRoleOfOldCards(t *testing.T) {
 		t.Errorf("old batter card = %q, want %q", got, RoleBatter)
 	}
 }
+
+func TestNewCardUsesExactBoundaryCounts(t *testing.T) {
+	player := models.ChaseSquadPlayer{
+		Player:          "X",
+		Positions:       []int{3},
+		PrimaryPosition: 3,
+		Balls:           100,
+		Runs:            130,
+		Dismissals:      5,
+		Outcomes:        [6]int{40, 30, 5, 0, 15, 10},
+		Fours:           12,
+		Sixes:           8,
+	}
+	card := newCard(player, 14, 1.3, testProfile())
+	if card.Fours == nil || *card.Fours != 12 || card.Sixes == nil || *card.Sixes != 8 {
+		t.Fatalf("card boundaries = %v/%v, want 12/8", card.Fours, card.Sixes)
+	}
+}

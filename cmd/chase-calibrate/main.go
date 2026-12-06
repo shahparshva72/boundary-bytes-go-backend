@@ -132,9 +132,9 @@ func playDrafts(ctx context.Context, service *chase.Service, store *memoryRuns, 
 		for run.Status == "drafting" {
 			player, slot, reroll := choose(run)
 			if reroll {
-				run, err = service.Reroll(ctx, run.ID)
+				run, err = service.Reroll(ctx, run.ID, nil)
 			} else {
-				run, err = service.Pick(ctx, run.ID, player, slot)
+				run, err = service.Pick(ctx, run.ID, player, slot, nil)
 			}
 			if err != nil {
 				return nil, err

@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -22,6 +23,11 @@ type createChaseRunRequest struct {
 type chasePickRequest struct {
 	Player string `json:"player"`
 	Slot   int    `json:"slot"`
+	Spin   *int   `json:"spin"`
+}
+
+type chaseRerollRequest struct {
+	Spin *int `json:"spin"`
 }
 
 func GetChaseLeagues(service *chaseservice.Service) http.HandlerFunc {
@@ -59,14 +65,20 @@ func PickChasePlayer(service *chaseservice.Service) http.HandlerFunc {
 		if !decodeChaseBody(w, r, &request) {
 			return
 		}
-		run, err := service.Pick(r.Context(), chi.URLParam(r, "id"), request.Player, request.Slot)
+		run, err := service.Pick(r.Context(), chi.URLParam(r, "id"), request.Player, request.Slot, request.Spin)
 		writeChaseRun(w, http.StatusOK, run, err)
 	}
 }
 
 func RerollChaseSquad(service *chaseservice.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		run, err := service.Reroll(r.Context(), chi.URLParam(r, "id"))
+		var request chaseRerollRequest
+		r.Body = http.MaxBytesReader(w, r.Body, maxChaseBodyBytes)
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil && !errors.Is(err, io.EOF) {
+			writeError(w, http.StatusBadRequest, "Invalid request body")
+			return
+		}
+		run, err := service.Reroll(r.Context(), chi.URLParam(r, "id"), request.Spin)
 		writeChaseRun(w, http.StatusOK, run, err)
 	}
 }
@@ -124,6 +136,7 @@ func writeChaseError(w http.ResponseWriter, err error) {
 		errors.Is(err, chaseservice.ErrRunNotFinished),
 		errors.Is(err, chaseservice.ErrAlreadySubmitted),
 		errors.Is(err, chaseservice.ErrNoRerolls),
+		errors.Is(err, chaseservice.ErrNoOtherSquad),
 		errors.Is(err, chaseservice.ErrConflict):
 		writeError(w, http.StatusConflict, err.Error())
 	default:

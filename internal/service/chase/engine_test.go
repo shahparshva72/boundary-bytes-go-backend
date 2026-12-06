@@ -157,6 +157,34 @@ func TestSimulateIsConsistent(t *testing.T) {
 	}
 }
 
+func TestSimulateDoesNotBringInABatterAfterTheFinalBall(t *testing.T) {
+	hitFinalBallWicket := false
+	for seed := uint64(1); seed <= 500; seed++ {
+		result := Simulate(testLineup(5), 1.6, rand.New(rand.NewPCG(seed, 0)))
+		notOut := 0
+		for _, row := range result.Batting {
+			if row.Status == "not out" {
+				notOut++
+			}
+		}
+		if notOut > 2 {
+			t.Fatalf("seed %d: %d batters not out", seed, notOut)
+		}
+
+		lastOver := result.OverLog[len(result.OverLog)-1]
+		lastBall := lastOver.Balls[len(lastOver.Balls)-1]
+		if result.Balls == inningsBalls && result.Wickets < 10 && lastBall == "W" {
+			hitFinalBallWicket = true
+			if notOut != 1 {
+				t.Fatalf("seed %d: %d batters not out after a wicket on ball 120, want 1", seed, notOut)
+			}
+		}
+	}
+	if !hitFinalBallWicket {
+		t.Fatal("no seed had a wicket on ball 120 with fewer than ten wickets")
+	}
+}
+
 func TestSimulateIsRepeatable(t *testing.T) {
 	first := Simulate(testLineup(5), 1.6, rand.New(rand.NewPCG(7, 9)))
 	second := Simulate(testLineup(5), 1.6, rand.New(rand.NewPCG(7, 9)))

@@ -180,6 +180,7 @@ func TestChaseHandlersRejectBadRequests(t *testing.T) {
 		{name: "a run that does not exist", method: http.MethodGet, path: missing, want: http.StatusNotFound},
 		{name: "a pick in a run that does not exist", method: http.MethodPost, path: missing + "/pick", body: `{"player":"x","slot":1}`, want: http.StatusNotFound},
 		{name: "a pick with no body", method: http.MethodPost, path: runPath + "/pick", want: http.StatusBadRequest},
+		{name: "a re-roll body that is not JSON", method: http.MethodPost, path: runPath + "/reroll", body: `spin`, want: http.StatusBadRequest},
 		{name: "a player who is not on offer", method: http.MethodPost, path: runPath + "/pick", body: `{"player":"nobody","slot":1}`, want: http.StatusBadRequest},
 		{name: "a position the player never batted in", method: http.MethodPost, path: runPath + "/pick", body: fmt.Sprintf(`{"player":%q,"slot":9}`, run.Offer.Players[0].Player), want: http.StatusBadRequest},
 		{name: "submitting before the chase", method: http.MethodPost, path: runPath + "/submit", want: http.StatusConflict},
@@ -218,6 +219,31 @@ func TestChaseHandlersPlayAGame(t *testing.T) {
 	}
 	run := decodeChaseRun(t, body)
 	path := "/api/games/chase/runs/" + run.ID
+
+	staleSpin := run.Offer.Spin
+	pickBody := func(spin int) string {
+		t.Helper()
+		for _, player := range run.Offer.Players {
+			if len(player.EligibleSlots) > 0 {
+				return fmt.Sprintf(`{"player":%q,"slot":%d,"spin":%d}`, player.Player, player.EligibleSlots[0], spin)
+			}
+		}
+		t.Fatalf("no player on offer can be picked: %+v", run.Offer)
+		return ""
+	}
+	status, body = chaseRequest(t, router, http.MethodPost, path+"/pick", pickBody(run.Offer.Spin))
+	if status != http.StatusOK {
+		t.Fatalf("pick with the current spin: %d %s", status, body)
+	}
+	run = decodeChaseRun(t, body)
+
+	if status, body = chaseRequest(t, router, http.MethodPost, path+"/pick", pickBody(staleSpin)); status != http.StatusConflict {
+		t.Fatalf("pick with a stale spin: %d %s, want 409", status, body)
+	}
+	staleReroll := fmt.Sprintf(`{"spin":%d}`, staleSpin)
+	if status, body = chaseRequest(t, router, http.MethodPost, path+"/reroll", staleReroll); status != http.StatusConflict {
+		t.Fatalf("re-roll with a stale spin: %d %s, want 409", status, body)
+	}
 
 	status, body = chaseRequest(t, router, http.MethodPost, path+"/reroll", "")
 	if status != http.StatusOK {
