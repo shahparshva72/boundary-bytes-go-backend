@@ -10,6 +10,7 @@ env:
   SERVICE_NAME: boundary-bytes-api
   REPO: boundary-bytes-api
   IMAGE: boundary-bytes-api
+  MIGRATE_VERSION: v4.18.3
 
 jobs:
   deploy:
@@ -38,6 +39,19 @@ jobs:
         run: |
           docker build -t ${{ env.REGION }}-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/${{ env.REPO }}/${{ env.IMAGE }}:${{ github.sha }} .
           docker push ${{ env.REGION }}-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/${{ env.REPO }}/${{ env.IMAGE }}:${{ github.sha }}
+
+      - name: Run database migrations
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_SSLMODE: ${{ secrets.DB_SSLMODE }}
+        run: |
+          curl -fsSL https://github.com/golang-migrate/migrate/releases/download/${{ env.MIGRATE_VERSION }}/migrate.linux-amd64.tar.gz | tar -xz migrate
+          DATABASE_URL=$(python3 -c 'import os; from urllib.parse import quote; e = os.environ; print("postgres://%s:%s@%s:%s/%s?sslmode=%s" % (quote(e["DB_USER"], safe=""), quote(e["DB_PASSWORD"], safe=""), e["DB_HOST"], e["DB_PORT"] or "5432", quote(e["DB_NAME"], safe=""), e["DB_SSLMODE"] or "require"))')
+          ./migrate -path migrations -database "$DATABASE_URL" up
 
       - name: Deploy to Cloud Run
         run: |

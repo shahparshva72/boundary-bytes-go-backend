@@ -5,7 +5,7 @@
 - **Build**: `go build ./...`
 - **Check**: `go vet ./...` and `go test -race ./...`
 - **Format**: `gofmt -l <files you changed>` (a few older files are not gofmt-clean; leave them)
-- **Migrations**: `make migrate-up` with `DATABASE_URL` set (golang-migrate, files in `migrations/`)
+- **Migrations**: `make migrate-up` with `DATABASE_URL` set (golang-migrate, files in `migrations/`). The deploy workflow runs `migrate up` against production before each Cloud Run deploy.
 
 ## Local database
 The dev database is the `boundary_bytes_pg` Podman container on port 5432 (`podman start boundary_bytes_pg`). It is loaded by `../boundary-bytes-parser`.
